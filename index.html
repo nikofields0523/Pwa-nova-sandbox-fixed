@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#10131b"><title>NOVA SANDBOX</title><link rel="manifest" href="manifest.webmanifest">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10131b;color:#edf3fb;font:14px system-ui;overflow:hidden}.app{height:100dvh;display:flex;flex-direction:column}
+header{height:58px;display:flex;align-items:center;justify-content:space-between;padding:0 14px;background:#151c27;border-bottom:1px solid #303a49}.logo{font-weight:900;letter-spacing:2px;font-size:17px}.logo b{color:#7cffb2}
+button{background:#263244;color:#edf3fb;border:1px solid #3b4a60;border-radius:10px;padding:10px 12px;font-weight:750}.main{flex:1;min-height:0;padding:10px;display:flex;flex-direction:column;gap:9px}.stage{flex:1;min-height:0;background:#080d14;border:1px solid #344052;border-radius:14px;overflow:hidden;position:relative}canvas{width:100%;height:100%;display:block;touch-action:none;image-rendering:pixelated}.hud{position:absolute;top:9px;left:10px;color:#aab9cb;font-size:11px;pointer-events:none}
+.tools{display:flex;gap:7px;overflow-x:auto;padding-bottom:4px}.tool{flex:0 0 68px;background:#192230;border:1px solid #303c4d;border-radius:11px;padding:7px 4px;text-align:center;font-size:11px}.tool.sel{border-color:#7cffb2}.swatch{display:block;width:22px;height:22px;margin:0 auto 5px;border-radius:6px}.controls{display:flex;gap:7px}.controls button{flex:1}.hint{text-align:center;color:#91a0b5;font-size:11px}
+.modal{display:none;position:fixed;inset:0;background:#0009;align-items:flex-end;z-index:5}.modal.show{display:flex}.sheet{width:100%;max-height:85dvh;overflow:auto;background:#18212e;border-radius:20px 20px 0 0;padding:18px;border:1px solid #3a475a}.sheet h2{margin:0}.sheet p,.muted{color:#a4b1c3;line-height:1.45}.mod{display:flex;align-items:center;justify-content:space-between;border:1px solid #344154;border-radius:10px;padding:10px;margin-top:8px}.tag{font-size:10px;color:#7cffb2}#toast{display:none;position:fixed;bottom:85px;left:50%;transform:translateX(-50%);background:#29374a;padding:10px 14px;border-radius:12px;z-index:9;max-width:90%}
+</style></head><body>
+<div class="app"><header><div class="logo">NOVA <b>SANDBOX</b></div><div style="display:flex;gap:7px"><button id="modsBtn">MODS</button><button id="pauseBtn">Ⅱ</button></div></header>
+<div class="main"><div class="stage"><canvas id="world"></canvas><div class="hud" id="hud">PIXEL PHYSICS · 0 PARTICLES</div></div><div class="tools" id="tools"></div><div class="controls"><button id="brush">BRUSH 4</button><button id="erase">ERASER</button><button id="clear">CLEAR</button><button id="save">SAVE</button></div><div class="hint">Drag to paint · Import mods to add elements</div></div></div>
+<div class="modal" id="modal"><div class="sheet"><div style="display:flex;justify-content:space-between;align-items:center"><h2>MOD LAB</h2><button id="close">DONE</button></div>
+<p>Import a folder with a <b>mod.js</b> file, or import JavaScript files directly. Mods can register new pixel elements.</p>
+<button id="folderBtn">＋ IMPORT MOD FOLDER</button> <button id="jsBtn">IMPORT .JS</button>
+<input id="folder" type="file" webkitdirectory directory multiple hidden><input id="js" type="file" accept=".js" multiple hidden>
+<div id="modList"></div><p class="muted" style="font-size:11px">Example: <code>addElement("pink_dust",{name:"Pink Dust",color:"#ff55aa",behavior:"powder"})</code><br>Behaviors: powder, liquid, gas, solid. Mods run in a restricted sandbox. Only import code you trust.</p></div></div><div id="toast"></div>
+<script>
+(()=>{
+const W=150,H=95,canvas=document.querySelector('#world'),ctx=canvas.getContext('2d'),cells=new Uint16Array(W*H);
+const base={
+ sand:{name:'Sand',color:'#e9c46a',behavior:'powder'},water:{name:'Water',color:'#3d9be9',behavior:'liquid'},
+ wall:{name:'Wall',color:'#8793a5',behavior:'solid'},fire:{name:'Fire',color:'#ff7938',behavior:'gas'},
+ smoke:{name:'Smoke',color:'#858d9b',behavior:'gas'},oil:{name:'Oil',color:'#b58b38',behavior:'liquid'},
+ wood:{name:'Wood',color:'#98643c',behavior:'solid'}
+};
+let custom={},mods=[],selected='sand',brush=4,erase=false,paused=false,last=0;
+const types=()=>({...base,...custom}), keys=()=>Object.keys(types()), idx=(x,y)=>y*W+x;
+function toast(s){let t=document.querySelector('#toast');t.textContent=s;t.style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.style.display='none',2300)}
+function resize(){let r=canvas.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);canvas.width=Math.max(1,r.width*d);canvas.height=Math.max(1,r.height*d);draw()}
+new ResizeObserver(resize).observe(canvas);
+function renderTools(){let el=document.querySelector('#tools');el.innerHTML='';for(let [id,v] of Object.entries(types())){let b=document.createElement('button');b.className='tool'+(selected===id?' sel':'');let sw=document.createElement('span');sw.className='swatch';sw.style.background=v.color;b.append(sw,document.createTextNode(v.name));b.onclick=()=>{selected=id;erase=false;renderTools()};el.append(b)}}
+function get(x,y){return x<0||y<0||x>=W||y>=H?-1:cells[idx(x,y)]}
+function swap(a,b){let q=cells[a];cells[a]=cells[b];cells[b]=q}
+function tick(){let t=types(),ids=keys();for(let y=H-1;y>=0;y--){let reverse=Math.random()<.5;for(let n=0;n<W;n++){let x=reverse?W-1-n:n,i=idx(x,y),v=cells[i];if(!v)continue;let d=t[ids[v-1]];if(!d)continue;let b=d.behavior,below=get(x,y+1),dir=Math.random()<.5?-1:1;
+if(b==='powder'){if(below===0){swap(i,idx(x,y+1));continue}if(get(x+dir,y+1)===0)swap(i,idx(x+dir,y+1));else if(get(x-dir,y+1)===0)swap(i,idx(x-dir,y+1))}
+else if(b==='liquid'){if(below===0){swap(i,idx(x,y+1));continue}if(get(x+dir,y)===0)swap(i,idx(x+dir,y));else if(get(x-dir,y)===0)swap(i,idx(x-dir,y))}
+else if(b==='gas'){if(get(x,y-1)===0)swap(i,idx(x,y-1));else if(get(x+dir,y)===0)swap(i,idx(x+dir,y))}
+}}}
+function draw(){ctx.fillStyle='#080d14';ctx.fillRect(0,0,canvas.width,canvas.height);let t=types(),ids=keys(),cw=canvas.width/W,ch=canvas.height/H,count=0;for(let y=0;y<H;y++)for(let x=0;x<W;x++){let v=cells[idx(x,y)];if(v){count++;let d=t[ids[v-1]];if(d){ctx.fillStyle=d.color;ctx.fillRect(x*cw,y*ch,Math.ceil(cw)+.3,Math.ceil(ch)+.3)}}}document.querySelector('#hud').textContent=`PIXEL PHYSICS · ${count} PARTICLES`}
+function paint(e){let r=canvas.getBoundingClientRect(),x=Math.floor((e.clientX-r.left)/r.width*W),y=Math.floor((e.clientY-r.top)/r.height*H),id=keys().indexOf(selected)+1;for(let dy=-brush;dy<=brush;dy++)for(let dx=-brush;dx<=brush;dx++)if(dx*dx+dy*dy<=brush*brush&&x+dx>=0&&y+dy>=0&&x+dx<W&&y+dy<H)cells[idx(x+dx,y+dy)]=erase?0:id}
+let painting=false;canvas.onpointerdown=e=>{painting=true;canvas.setPointerCapture(e.pointerId);paint(e)};canvas.onpointermove=e=>{if(painting)paint(e)};canvas.onpointerup=canvas.onpointercancel=()=>painting=false;
+function loop(t){if(!paused&&t-last>30){tick();last=t}draw();requestAnimationFrame(loop)}
+document.querySelector('#pauseBtn').onclick=e=>{paused=!paused;e.target.textContent=paused?'▶':'Ⅱ'};
+document.querySelector('#clear').onclick=()=>{cells.fill(0);toast('World cleared')};
+document.querySelector('#erase').onclick=()=>{erase=!erase;document.querySelector('#erase').style.borderColor=erase?'#7cffb2':''};
+document.querySelector('#brush').onclick=e=>{brush=brush===4?2:brush===2?7:4;e.target.textContent='BRUSH '+brush};
+document.querySelector('#save').onclick=()=>{try{localStorage.setItem('nova-world',JSON.stringify({cells:Array.from(cells),custom,mods}));toast('World saved on this device')}catch(e){toast('Save failed')}};
+function restore(){try{let s=JSON.parse(localStorage.getItem('nova-world'));if(s){custom=s.custom||{};mods=s.mods||[];if(s.cells?.length===cells.length)cells.set(s.cells);renderTools();refreshMods()}}catch(e){}}
+document.querySelector('#modsBtn').onclick=()=>document.querySelector('#modal').classList.add('show');document.querySelector('#close').onclick=()=>document.querySelector('#modal').classList.remove('show');
+document.querySelector('#folderBtn').onclick=()=>document.querySelector('#folder').click();document.querySelector('#jsBtn').onclick=()=>document.querySelector('#js').click();
+function runMod(name,code){return new Promise(resolve=>{let frame=document.createElement('iframe'),nonce='n'+Math.random().toString(36).slice(2),done=false;frame.sandbox='allow-scripts';frame.style.display='none';frame.srcdoc=`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; connect-src 'none'; img-src data: blob:"><script>let out=[];function addElement(id,o={}){out.push({id,name:o.name||id,color:o.color||'#c77dff',behavior:o.behavior||'solid'})}try{${code}\\nparent.postMessage({nonce:'${nonce}',out},'*')}catch(e){parent.postMessage({nonce:'${nonce}',err:String(e)},'*')}<\\/script>`;function receive(e){if(e.data?.nonce===nonce){done=true;removeEventListener('message',receive);frame.remove();if(e.data.err)toast(name+': '+e.data.err);resolve(e.data.out||[])}}addEventListener('message',receive);document.body.append(frame);setTimeout(()=>{if(!done){removeEventListener('message',receive);frame.remove();toast(name+' timed out');resolve([])}},2500)})}
+async function importFiles(files){let groups={};for(let f of files){if(!f.name.toLowerCase().endsWith('.js'))continue;let folder=f.webkitRelativePath?.split('/').slice(-2,-1)[0]||f.name.replace(/\\.js$/i,'');groups[folder]=await f.text()}let count=0;for(let [name,code] of Object.entries(groups)){let out=await runMod(name,code);if(out.length){mods.push({name,code});for(let d of out){let id=String(d.id||'custom_'+count).toLowerCase().replace(/[^a-z0-9_]/g,'_');custom[id]={name:String(d.name||id).slice(0,25),color:/^#[0-9a-f]{3,8}$/i.test(d.color)?d.color:'#c77dff',behavior:['powder','liquid','gas','solid'].includes(d.behavior)?d.behavior:'solid'};count++}}}renderTools();refreshMods();toast(count?`Added ${count} custom element(s)`:'No elements registered. Check your mod.js code.')}
+document.querySelector('#folder').onchange=e=>importFiles([...e.target.files]);document.querySelector('#js').onchange=e=>importFiles([...e.target.files]);
+function refreshMods(){let box=document.querySelector('#modList');box.innerHTML='';if(!mods.length){box.textContent='No mods imported yet.';return}mods.forEach((m,i)=>{let row=document.createElement('div');row.className='mod';let name=document.createElement('span');name.textContent=m.name;let rm=document.createElement('button');rm.textContent='REMOVE';rm.onclick=()=>{mods.splice(i,1);custom={};(async()=>{for(let mod of mods){let out=await runMod(mod.name,mod.code);out.forEach((d,j)=>{let id=String(d.id||'custom_'+j).toLowerCase().replace(/[^a-z0-9_]/g,'_');custom[id]={name:d.name||id,color:d.color||'#c77dff',behavior:d.behavior||'solid'}})}renderTools();refreshMods()})()};row.append(name,rm);box.append(row)})}
+renderTools();restore();requestAnimationFrame(loop);
+})();
+</script></body></html>
